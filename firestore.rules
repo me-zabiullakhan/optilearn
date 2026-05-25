@@ -1,0 +1,118 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAcademyOwner(academyId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/academies/$(academyId))
+        && (
+          get(/databases/$(database)/documents/academies/$(academyId)).data.ownerUid == request.auth.uid
+          || get(/databases/$(database)/documents/academies/$(academyId)).data.adminUid == request.auth.uid
+          || (
+            exists(/databases/$(database)/documents/adminProfiles/$(request.auth.uid))
+            && get(/databases/$(database)/documents/adminProfiles/$(request.auth.uid)).data.academyId == academyId
+          )
+        );
+    }
+
+    function ownsIncomingAcademy() {
+      return signedIn()
+        && (
+          request.resource.data.ownerUid == request.auth.uid
+          || request.resource.data.adminUid == request.auth.uid
+        );
+    }
+
+    match /system/academyRegistration {
+      allow read, create, update: if signedIn();
+    }
+
+    match /adminProfiles/{uid} {
+      allow read, create, update: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /users/{uid} {
+      allow read, create, update: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /academies/{academyId} {
+      allow read: if true;
+      allow create: if ownsIncomingAcademy();
+      allow update: if isAcademyOwner(academyId);
+      allow delete: if false;
+
+      match /students/{studentId} {
+        allow read: if true;
+        allow create, update, delete: if isAcademyOwner(academyId);
+      }
+
+      match /staff/{staffId} {
+        allow read: if true;
+        allow create, update, delete: if isAcademyOwner(academyId);
+      }
+
+      match /homework/{homeworkId} {
+        allow read: if true;
+        allow create, update, delete: if isAcademyOwner(academyId);
+      }
+
+      match /fees/{feeId} {
+        allow read: if true;
+        allow create, update, delete: if isAcademyOwner(academyId);
+      }
+
+      match /exams/{examId} {
+        allow read: if true;
+        allow create, update, delete: if isAcademyOwner(academyId);
+
+        match /marks/{markId} {
+          allow read: if true;
+          allow create, update, delete: if isAcademyOwner(academyId);
+        }
+      }
+
+      match /quizzes/{quizId} {
+        allow read: if true;
+        allow create, update, delete: if isAcademyOwner(academyId);
+
+        match /attempts/{attemptId} {
+          allow read: if true;
+          allow create, update: if true;
+          allow delete: if isAcademyOwner(academyId);
+        }
+      }
+
+      match /studentAttendance/{summaryId} {
+        allow read: if true;
+        allow create, update, delete: if isAcademyOwner(academyId);
+      }
+
+      match /studentExamMarks/{markId} {
+        allow read: if true;
+        allow create, update, delete: if isAcademyOwner(academyId);
+      }
+
+      match /leaveRequests/{leaveId} {
+        allow read: if true;
+        allow create: if request.resource.data.requesterId is string
+          && request.resource.data.requesterName is string
+          && request.resource.data.requesterType in ['Student', 'Staff']
+          && request.resource.data.status == 'Pending';
+        allow update, delete: if isAcademyOwner(academyId);
+      }
+
+      match /{subCollection}/{docId} {
+        allow read, create, update, delete: if isAcademyOwner(academyId);
+      }
+
+      match /batches/{batchId}/attendance/{attendanceId} {
+        allow read: if true;
+        allow create, update, delete: if isAcademyOwner(academyId);
+      }
+    }
+  }
+}
